@@ -1,72 +1,108 @@
-﻿using AutoMapper;
-using SaaS.Application.DTOs.auth;
+﻿using SaaS.Application.DTOs.auth;
 using SaaS.Application.Interfaces;
 using SaaS.Domain.Entities;
+using Microsoft.Extensions.Logging;
 
-namespace SaaS.Application.Services
+namespace SaaS.Application.Services;
+
+public class AuthService : IAuthService
 {
-    public class AuthService : IAuthService
+    private readonly IRepository<User> _users;
+    private readonly IRepository<Organization> _orgs;
+    private readonly IPasswordHasher _hasher;
+    private readonly IJwtTokenGenerator _jwt;
+    private readonly IUnitOfWork _uow;
+    private readonly ILogger<AuthService> _logger;
+
+    public AuthService(
+        IRepository<User> users,
+        IRepository<Organization> orgs,
+        IPasswordHasher hasher,
+        IJwtTokenGenerator jwt,
+        IUnitOfWork uow,
+        ILogger<AuthService> logger)
     {
-        private readonly IRepository<User> _users;
-        private readonly IRepository<Organization> _orgs;
-        private readonly IPasswordHasher _hasher;
-        private readonly IJwtTokenGenerator _jwt;
-        private readonly IUnitOfWork _uow;
-        private readonly IMapper _mapper;
-
-        public AuthService(
-            IRepository<User> users,
-            IRepository<Organization> orgs,
-            IPasswordHasher hasher,
-            IJwtTokenGenerator jwt,
-            IUnitOfWork uow,
-            IMapper mapper)
-        {
-            _users = users;
-            _orgs = orgs;
-            _hasher = hasher;
-            _jwt = jwt;
-            _uow = uow;
-            _mapper = mapper;
-        }
-
-        public async Task<AuthResultDto> RegisterAsync(RegisterDto dto)
-        {
-            var org = new Organization(dto.OrganizationName);
-            await _orgs.AddAsync(org);
-
-            var user = _mapper.Map<User>(dto);
-
-            user = new User(
-                org.Id,
-                dto.Email,
-                _hasher.Hash(dto.Password));
-
-            await _users.AddAsync(user);
-            await _uow.SaveChangesAsync();
-
-            var result = _mapper.Map<AuthResultDto>(user);
-            result.Token = _jwt.Generate(user);
-            result.OrganizationId = org.Id;
-
-            return result;
-        }
-
-        public async Task<AuthResultDto> LoginAsync(LoginDto dto)
-        {
-            var user = (await _users.GetAllAsync())
-                .FirstOrDefault(x => x.Email == dto.Email);
-
-            if (user == null || !_hasher.Verify(dto.Password, user.PasswordHash))
-                throw new Exception("Invalid credentials");
-
-            var result = _mapper.Map<AuthResultDto>(user);
-            result.Token = _jwt.Generate(user);
-            result.OrganizationId = user.OrganizationId;
-
-            return result;
-        }
+        _users = users;
+        _orgs = orgs;
+        _hasher = hasher;
+        _jwt = jwt;
+        _uow = uow;
+        _logger = logger;
     }
 
+    // ================= REGISTER =================
 
+    public async Task<AuthResultDto> RegisterAsync(RegisterDto dto)
+    {
+        var email = NormalizeEmail(dto.Email);
+
+        _logger.LogInformation("Register attempt for {Email}", email);
+
+        var org = new Organization(dto.OrganizationName.Trim());
+        await _orgs.AddAsync(org);
+
+        // check duplicate inside tenant
+        var existing = await _users.GetAsync(x =>
+            x.OrganizationId == org.Id &&
+            x.Email == email);
+
+        if (existing != null)
+        {
+            _logger.LogWarning("Duplicate email {Email}", email);
+            throw new AuthConflictException();
+        }
+
+        var user = new User(
+            org.Id,
+            email,
+            _hasher.Hash(dto.Password));
+
+        await _users.AddAsync(user);
+        await _uow.SaveChangesAsync();
+
+        _logger.LogInformation("User registered {Email}", email);
+
+        return new AuthResultDto
+        {
+            Token = _jwt.Generate(user),
+            OrganizationId = org.Id
+        };
+    }
+
+    // ================= LOGIN =================
+
+    public async Task<AuthResultDto> LoginAsync(LoginDto dto)
+    {
+        var email = NormalizeEmail(dto.Email);
+
+        _logger.LogInformation("Login attempt {Email} Org {Org}", email, dto.OrganizationId);
+
+        var user = await _users.GetAsync(x =>
+            x.OrganizationId == dto.OrganizationId &&
+            x.Email == email);
+
+        if (user == null || !_hasher.Verify(dto.Password, user.PasswordHash))
+        {
+            _logger.LogWarning("Invalid login {Email}", email);
+            throw new AuthUnauthorizedException();
+        }
+
+        _logger.LogInformation("Login success {Email}", email);
+
+        return new AuthResultDto
+        {
+            Token = _jwt.Generate(user),
+            OrganizationId = user.OrganizationId
+        };
+    }
+
+    private static string NormalizeEmail(string email)
+        => email.Trim().ToLowerInvariant();
 }
+
+
+// ================= DOMAIN EXCEPTIONS =================
+
+public class AuthUnauthorizedException : Exception { }
+
+public class AuthConflictException : Exception { }
