@@ -5,6 +5,7 @@ using SaaS.Application.Interfaces;
 using SaaS.Application.Mapping;
 using SaaS.Application.Services;
 using SaaS.Infrastructure.Identity;
+using SaaS.Infrastructure.Payments;
 using SaaS.Infrastructure.Persistence.Repositories;
 using SaaS.Infrastructure.Persistence.SaaSDbContext;
 using System.Text;
@@ -32,9 +33,10 @@ namespace SaaS.API
             builder.Services.AddScoped<IPasswordHasher, PasswordHasher>();   // ?
             builder.Services.AddScoped<IJwtTokenGenerator, JwtTokenGenerator>(); // ?
             builder.Services.AddScoped<IAuthService, AuthService>();
-
-
-
+            builder.Services.AddScoped<ISubscriptionService, SubscriptionService>();
+            builder.Services.AddScoped<IPlanService, PlanService>();
+            builder.Services.AddScoped<IPaymentService, StripePaymentService>();
+            builder.Services.AddScoped<IPaymentServiceApp, PaymentServiceApp>();
 
 
 builder.Services.AddHttpContextAccessor();
@@ -44,6 +46,7 @@ builder.Services.AddHttpContextAccessor();
             builder.Configuration.GetConnectionString("DefaultConnection"),
             b => b.MigrationsAssembly("SaaS.Infrastructure")));
 
+            // Register AutoMapper profiles from Application project
             builder.Services.AddAutoMapper(typeof(AuthProfile).Assembly);
 
             builder.Services.AddAuthorization(options =>

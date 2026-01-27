@@ -1,15 +1,12 @@
 ﻿using SaaS.Domain.Base;
 using SaaS.Domain.Enums;
 using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 
 namespace SaaS.Domain.Entities
 {
     public class Subscription : TenantEntity
     {
+        public Guid UserId { get; private set; }
         public Guid PlanId { get; private set; }
         public DateTime StartDate { get; private set; }
         public DateTime EndDate { get; private set; }
@@ -20,9 +17,10 @@ namespace SaaS.Domain.Entities
         private Subscription() { }
 
 
-        public Subscription(Guid organizationId, Guid planId, int durationInDays)
+        public Subscription(Guid organizationId, Guid userId, Guid planId, int durationInDays)
         {
             OrganizationId = organizationId;
+            UserId = userId;
             PlanId = planId;
             StartDate = DateTime.UtcNow;
             EndDate = StartDate.AddDays(durationInDays);
